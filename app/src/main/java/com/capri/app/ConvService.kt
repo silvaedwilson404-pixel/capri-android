@@ -126,23 +126,7 @@
          Speaker.say(this, "Pode falar.") { main.post { listen() } }
          return START_NOT_STICKY
      }
-
      private fun listen() {             
-      private fun status(text: String, color: String, notif: Boolean = true) {        
-       status("", "", false)  
-       status("OUVINDO", "#ff2d6f")
-         try {
-             if (Speaker.capriOn(this)) {
-                 startService(
-                     Intent(this, OverlayService::class.java)
-                         .setAction("STATUS")
-                         .putExtra("text", text)
-                         .putExtra("color", color)
-                 )
-             }
-         } catch (e: Exception) {
-         }
-         if (notif) {
              try {
                  val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
                  nm.notify(
