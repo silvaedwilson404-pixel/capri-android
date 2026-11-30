@@ -73,7 +73,7 @@
          }
      }
 
-      private fun buildNotification(info: String = "Fale normalmente. Diga tchau para encerrar."): Notification {
+     private fun buildNotification(info: String = "Fale normalmente. Diga tchau para encerrar."): Notification {
          val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
          nm.createNotificationChannel(
              NotificationChannel("capri_conv", "Capri conversando", NotificationManager.IMPORTANCE_LOW)
@@ -89,6 +89,28 @@
              .setSmallIcon(android.R.drawable.ic_btn_speak_now)
              .addAction(Notification.Action.Builder(0, "Encerrar", stop).build())
              .build()
+     }
+
+     private fun status(text: String, color: String, notif: Boolean = true) {
+         try {
+             if (Speaker.capriOn(this)) {
+                 startService(
+                     Intent(this, OverlayService::class.java)
+                         .setAction("STATUS")
+                         .putExtra("text", text)
+                         .putExtra("color", color)
+                 )
+             }
+         } catch (e: Exception) {
+         }
+         if (notif) {
+             try {
+                 val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+                 val info = if (text.isEmpty()) "Fale normalmente. Diga tchau para encerrar." else text
+                 nm.notify(3, buildNotification(info))
+             } catch (e: Exception) {
+             }
+         }
      }
 
      override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -126,18 +148,10 @@
          Speaker.say(this, "Pode falar.") { main.post { listen() } }
          return START_NOT_STICKY
      }
-     private fun listen() {             
-             try {
-                 val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-                 nm.notify(
-                     3,
-                     buildNotification(if (text.isEmpty()) "Fale normalmente. Diga tchau para encerrar." else text)
-                 )
-             } catch (e: Exception) {
-             }
-         }
-     }
+
+     private fun listen() {
          if (!active) return
+         status("OUVINDO", "#ff2d6f")
          try {
              rec?.destroy()
          } catch (e: Exception) {
@@ -216,8 +230,8 @@
              return
          }
          endAfter = false
-         Thread {        
-          status("PENSANDO", "#7b3ff2")
+         status("PENSANDO", "#7b3ff2")
+         Thread {
              val answer = reply(said, low)
              main.post { speak(answer) }
          }.start()
@@ -293,7 +307,7 @@
          val tag = m?.groupValues?.get(1) ?: "calm"
          val face = if (tag in faces) tag else "calm"
          val text = answer.replace(Regex("^\\[\\w+\\]\\s*"), "").trim()
-         Speaker.toCapri(this, face, text)      
+         Speaker.toCapri(this, face, text)
          status("FALANDO", "#1fae6b")
          val end = endAfter
          Speaker.say(this, text) {
@@ -309,6 +323,7 @@
          val was = active
          active = false
          running = false
+         status("", "", false)
          main.removeCallbacksAndMessages(null)
          try {
              rec?.destroy()
