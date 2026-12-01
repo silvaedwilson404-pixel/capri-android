@@ -277,10 +277,18 @@
 
          val conv = Button(this)
          conv.text = "Conversar"
-         conv.setOnClickListener {
-             if (convOn) endConversation("Conversa encerrada.") else startConversation()
-         }
-         convBtn = conv
+                  conv.setOnClickListener {
+             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                 requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 31)
+                 out.text = "Permita o microfone e toque em Conversar de novo."
+             } else if (ConvService.running) {
+                 startService(Intent(this, ConvService::class.java).setAction("STOP_CONV"))
+                 out.text = "Conversa encerrada."
+             } else {
+                 ConvService.start(applicationContext)
+                 finish()
+             }
+                  }
          box.addView(conv)
 
          out = TextView(this)
