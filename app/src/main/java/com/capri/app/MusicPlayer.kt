@@ -7,6 +7,7 @@
  import android.net.Uri
  import android.os.PowerManager
  import android.provider.MediaStore
+ import android.view.KeyEvent
 
  object MusicPlayer {
      private var player: MediaPlayer? = null
@@ -178,7 +179,10 @@
      }
 
      private fun step(ctx: Context, d: Int): String {
-         if (queue.isEmpty()) return "Não tem nada tocando."
+         if (queue.isEmpty()) {
+             OnlineMusic.key(if (d > 0) KeyEvent.KEYCODE_MEDIA_NEXT else KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+             return "Pedi ao app de música."
+         }
          val n = index + d
          if (n < 0) return "Essa é a primeira da lista."
          if (n >= queue.size) return "Essa é a última da lista."
@@ -225,7 +229,7 @@
                  }
                  val found = query(ctx, words, 0)
                  if (found.isEmpty()) {
-                     done("Não achei \"" + wanted + "\" nos seus áudios.")
+                     done(OnlineMusic.play(ctx, wanted))
                      return@Thread
                  }
                  val one = ArrayList<Pair<Uri, String>>()
@@ -238,6 +242,10 @@
      }
 
      fun pause() {
+         if (player == null) {
+             OnlineMusic.key(KeyEvent.KEYCODE_MEDIA_PAUSE)
+             return
+         }
          try {
              if (player?.isPlaying == true) player?.pause()
          } catch (e: Exception) {
@@ -245,6 +253,10 @@
      }
 
      fun resume() {
+         if (player == null) {
+             OnlineMusic.key(KeyEvent.KEYCODE_MEDIA_PLAY)
+             return
+         }
          try {
              player?.start()
          } catch (e: Exception) {
@@ -252,8 +264,10 @@
      }
 
      fun stop() {
+         val had = player != null || queue.isNotEmpty()
          releasePlayer()
          queue = ArrayList()
          index = 0
+         if (!had) OnlineMusic.key(KeyEvent.KEYCODE_MEDIA_STOP)
      }
  }
