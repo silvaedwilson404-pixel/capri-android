@@ -15,7 +15,7 @@
          "um pirata exagerado, que fala com gírias de pirata"
      )
 
-     private fun personaDesc(ctx: Context): String {
+         fun personaDesc(ctx: Context): String {
          val prefs = ctx.getSharedPreferences("capri", Context.MODE_PRIVATE)
          val name = prefs.getString("persona_name", presetNames[0]) ?: presetNames[0]
          val p = presetNames.indexOf(name)
