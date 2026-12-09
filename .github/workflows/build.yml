@@ -14,6 +14,58 @@
        - uses: gradle/actions/setup-gradle@v4
          with:
            gradle-version: '8.7'
+       - name: Gerar icone
+         run: |
+           python3 -m pip install --break-system-packages pillow
+           python3 - <<'PY'
+           import os
+           from PIL import Image, ImageDraw
+
+           SRC = "app/src/main/assets/capri/face-calm.png"
+           RES = "app/src/main/res"
+           BG = (26, 22, 37, 255)
+
+
+           def circle(img, d):
+               big = img.resize((d * 4, d * 4), Image.Resampling.LANCZOS)
+               mask = Image.new("L", (d * 4, d * 4), 0)
+               ImageDraw.Draw(mask).ellipse((0, 0, d * 4 - 1, d * 4 - 1), fill=255)
+               out = Image.new("RGBA", (d * 4, d * 4), (0, 0, 0, 0))
+               out.paste(big, (0, 0), mask)
+               return out.resize((d, d), Image.Resampling.LANCZOS)
+
+
+           src = Image.open(SRC).convert("RGBA")
+           w, h = src.size
+           s = min(w, h)
+           src = src.crop(((w - s) // 2, (h - s) // 2, (w + s) // 2, (h + s) // 2))
+
+           sizes = {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}
+           for name, px in sizes.items():
+               d = os.path.join(RES, "mipmap-" + name)
+               os.makedirs(d, exist_ok=True)
+               legacy = Image.new("RGBA", (px, px), BG)
+               fd = int(px * 0.86)
+               face = circle(src, fd)
+               off = (px - fd) // 2
+               legacy.paste(face, (off, off), face)
+               legacy.save(os.path.join(d, "ic_launcher.png"))
+               full = px * 108 // 48
+               fgd = int(full * 62 / 108)
+               fg = Image.new("RGBA", (full, full), (0, 0, 0, 0))
+               f2 = circle(src, fgd)
+               o2 = (full - fgd) // 2
+               fg.paste(f2, (o2, o2), f2)
+               fg.save(os.path.join(d, "ic_launcher_fg.png"))
+
+           os.makedirs(os.path.join(RES, "drawable"), exist_ok=True)
+           with open(os.path.join(RES, "drawable", "ic_launcher_bg.xml"), "w") as f:
+               f.write('<?xml version="1.0" encoding="utf-8"?>\n<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">\n    <solid android:color="#1A1625"/>\n</shape>\n')
+           os.makedirs(os.path.join(RES, "mipmap-anydpi-v26"), exist_ok=True)
+           with open(os.path.join(RES, "mipmap-anydpi-v26", "ic_launcher.xml"), "w") as f:
+               f.write('<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@drawable/ic_launcher_bg"/>\n    <foreground android:drawable="@mipmap/ic_launcher_fg"/>\n</adaptive-icon>\n')
+           print("icone gerado")
+           PY
        - name: Build
          run: |
            set +e
@@ -21,9 +73,9 @@
            code=$?
            {
              echo '## Erro do build'
-             echo '```'
-             grep -E "^e: |What went wrong|Could not|error:" -A 6 build.log | head -60
-             echo '```'
+             echo '~~~'
+             grep -E "^e: |AAPT|What went wrong" -A 4 build.log | sed -E 's#file:///[^ ]*/com/capri/app/##' | head -30
+             echo '~~~'
            } >> "$GITHUB_STEP_SUMMARY"
            exit $code
        - uses: actions/upload-artifact@v4
