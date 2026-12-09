@@ -32,7 +32,8 @@
     </queries>
 
     <application
-        android:name=".CrashApp"
+        android:name=".CrashApp"      
+        android:icon="@mipmap/ic_launcher"
         android:label="Capri"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
         <activity
