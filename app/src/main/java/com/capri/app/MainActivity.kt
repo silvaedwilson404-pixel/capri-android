@@ -4,6 +4,8 @@
  import android.app.Activity
  import android.app.AlertDialog
  import android.content.ActivityNotFoundException
+ import android.content.ClipData
+ import android.content.ClipboardManager
  import android.content.ContentValues
  import android.content.Context
  import android.content.Intent
@@ -29,6 +31,7 @@
  import android.widget.LinearLayout
  import android.widget.ScrollView
  import android.widget.TextView
+ import android.widget.Toast
  import org.json.JSONArray
  import java.io.File
 
@@ -184,12 +187,61 @@
              g.setStroke(dp(2), Color.parseColor("#7b3ff2"))
          }
          t.background = g
+         t.setOnLongClickListener {
+             copyText(t.text.toString())
+             true
+         }
          val lp = LinearLayout.LayoutParams(WRAP, WRAP)
          lp.gravity = if (mine) Gravity.END else Gravity.START
          lp.setMargins(dp(4), dp(4), dp(4), dp(4))
          list.addView(t, lp)
          down()
          return t
+     }
+
+     private fun copyText(text: String) {
+         try {
+             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+             cm.setPrimaryClip(ClipData.newPlainText("Capri", text))
+             Toast.makeText(this, "Copiado!", Toast.LENGTH_SHORT).show()
+         } catch (e: Exception) {
+         }
+     }
+
+     private fun shareText(text: String) {
+         try {
+             val i = Intent(Intent.ACTION_SEND)
+             i.type = "text/plain"
+             i.putExtra(Intent.EXTRA_TEXT, text)
+             startActivity(Intent.createChooser(i, "Enviar para"))
+         } catch (e: Exception) {
+         }
+     }
+
+     private fun addActions(text: String) {
+         val row = LinearLayout(this)
+         row.orientation = LinearLayout.HORIZONTAL
+         val c = Button(this)
+         c.text = "Copiar"
+         c.setOnClickListener { copyText(text) }
+         style(c)
+         row.addView(c, LinearLayout.LayoutParams(dp(110), dp(40)))
+         val s = Button(this)
+         s.text = "Compartilhar"
+         s.setOnClickListener { shareText(text) }
+         style(s)
+         val slp = LinearLayout.LayoutParams(dp(150), dp(40))
+         slp.leftMargin = dp(8)
+         row.addView(s, slp)
+         val rlp = LinearLayout.LayoutParams(WRAP, WRAP)
+         rlp.gravity = Gravity.START
+         rlp.setMargins(dp(4), 0, dp(4), dp(6))
+         list.addView(row, rlp)
+         down()
+     }
+
+     private fun cleanList(t: String): String {
+         return t.replace("**", "").replace(Regex("(?m)^\\s*[-*•]\\s+"), "• ")
      }
 
      private fun down() {
@@ -213,7 +265,7 @@
      private fun welcome() {
          addBubble(
              "Oi! Eu sou a Capri. Aqui dentro eu faço tudo que sei: alarmes, abrir apps, " +
-                 "fotos, músicas, lembretes, caderno e conversa. Escreva, ou toque em Falar. " +
+                 "fotos, músicas, lembretes, listas, caderno e conversa. Escreva, ou toque em Falar. " +
                  "Para eu flutuar sobre os outros apps, use o menu ⋯.",
              false
          )
@@ -269,20 +321,24 @@
          }
      }
 
-     private fun showAnswer(holder: TextView?, answer: String) {
+     private fun showAnswer(holder: TextView?, answer: String, isList: Boolean = false) {
+         val failed = answer.startsWith("[wide] Erro") || answer.startsWith("[wide] Deu erro")
          val m = Regex("^\\[(\\w+)\\]\\s*").find(answer)
          val tag = m?.groupValues?.get(1) ?: "calm"
          val face = if (tag in faces) tag else "calm"
-         val text = answer.replace(Regex("^\\[\\w+\\]\\s*"), "").trim()
+         var text = answer.replace(Regex("^\\[\\w+\\]\\s*"), "").trim()
+         if (isList && !failed) text = cleanList(text)
          if (holder != null) {
              holder.text = text
          } else {
              addBubble(text, false)
          }
+         if (!failed && (isList || text.length > 120 || text.contains("\n"))) addActions(text)
          down()
          setFace(face)
-         speak(text)
-         animateCapri(face, text)
+         val spoken = if (isList && !failed) "Pronto, fiz a lista. Toque em copiar para usar." else text
+         speak(spoken)
+         animateCapri(face, spoken)
      }
 
      private fun send() {
@@ -310,14 +366,16 @@
              reply(extra)
              return
          }
+         val wantsList = low.startsWith("lista") || low.contains("uma lista") ||
+             low.contains("lista de") || low.contains("checklist") || low.contains("passo a passo")
          val holder = addBubble("...", false)
          Thread {
              val answer = try {
-                 Brain.ask(applicationContext, q)
+                 Brain.ask(applicationContext, q, wantsList)
              } catch (e: Throwable) {
                  "[wide] Deu erro: " + e.message
              }
-             runOnUiThread { showAnswer(holder, answer) }
+             runOnUiThread { showAnswer(holder, answer, wantsList) }
          }.start()
      }
 
@@ -539,6 +597,6 @@
                      5 -> list.removeAllViews()
                  }
              }
-              .show()
-          }
-        }
+             .show()
+     }
+ }
