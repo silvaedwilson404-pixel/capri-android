@@ -15,7 +15,7 @@
          "um pirata exagerado, que fala com gírias de pirata"
      )
 
-         fun personaDesc(ctx: Context): String {
+     fun personaDesc(ctx: Context): String {
          val prefs = ctx.getSharedPreferences("capri", Context.MODE_PRIVATE)
          val name = prefs.getString("persona_name", presetNames[0]) ?: presetNames[0]
          val p = presetNames.indexOf(name)
@@ -31,7 +31,7 @@
          return presetDescs[0]
      }
 
-     fun ask(ctx: Context, q: String): String {
+     fun ask(ctx: Context, q: String, list: Boolean = false): String {
          val prefs = ctx.getSharedPreferences("capri", Context.MODE_PRIVATE)
          val key = prefs.getString("key", "") ?: ""
          if (key.isEmpty()) return "[wide] Erro: falta colar a chave do Groq na janelinha."
@@ -56,12 +56,21 @@
          val known = if (facts.isEmpty()) "" else
              "Fatos que você sabe sobre o usuário, use quando fizer sentido: " +
                  facts.replace("\n", "; ") + ". "
+         val style = if (list) {
+             "O usuário pediu uma lista. Responda em português assim: primeiro a tag de emoção, " +
+                 "depois uma linha curta com o título da lista, depois os itens, " +
+                 "um por linha, cada um começando com um hífen e um espaço, no máximo 15 itens, " +
+                 "sem asteriscos, sem markdown e sem negrito. " +
+                 "Não escreva mais nada depois dos itens. "
+         } else {
+             "Você está numa conversa falada, então responda em português, " +
+                 "em no máximo 3 frases curtas, sem listas. "
+         }
          val system = "Você é Capri, uma assistente " + personaDesc(ctx) + ". " +
              known +
              Notes.context(ctx, q) +
              "Você lembra do que já foi conversado. " +
-             "Você está numa conversa falada, então responda em português, " +
-             "em no máximo 3 frases curtas, sem listas. " +
+             style +
              "Comece SEMPRE com uma tag de emoção entre colchetes, " +
              "uma destas: [calm] [laugh] [smug] [aside] [look] [many] [wide]."
 
@@ -81,7 +90,7 @@
          c.setRequestProperty("User-Agent", "CapriApp/1.3")
          c.doOutput = true
          c.connectTimeout = 15000
-         c.readTimeout = 30000
+         c.readTimeout = 45000
          c.outputStream.use { it.write(body.toString().toByteArray()) }
 
          val code = c.responseCode
