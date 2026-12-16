@@ -15,14 +15,9 @@
  import android.net.Uri
  import android.os.Build
  import android.os.Bundle
- import android.os.Handler
- import android.os.Looper
  import android.provider.MediaStore
- import android.speech.RecognitionListener
  import android.speech.RecognizerIntent
- import android.speech.SpeechRecognizer
  import android.speech.tts.TextToSpeech
- import android.speech.tts.UtteranceProgressListener
  import android.text.InputType
  import android.view.Gravity
  import android.view.View
@@ -277,18 +272,14 @@
 
          val conv = Button(this)
          conv.text = "Conversar"
-                  conv.setOnClickListener {
-             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                 requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 31)
-                 out.text = "Permita o microfone e toque em Conversar de novo."
-             } else if (ConvService.running) {
+         conv.setOnClickListener {
+             if (ConvService.running) {
                  startService(Intent(this, ConvService::class.java).setAction("STOP_CONV"))
                  out.text = "Conversa encerrada."
              } else {
-                 ConvService.start(applicationContext)
-                 finish()
+                 startConversation()
              }
-                  }
+         }
          box.addView(conv)
 
          out = TextView(this)
@@ -311,7 +302,7 @@
          scroll.addView(box)
          setContentView(scroll)
 
-           if (prefs.getString("key", "") != "" && savedInstanceState == null && !ConvService.running) {
+         if (prefs.getString("key", "") != "" && savedInstanceState == null && !ConvService.running) {
              scroll.postDelayed({ listen() }, 300)
          }
      }
@@ -452,8 +443,8 @@
                  sendQuestion()
              }
          }
-     }
-     private fun handleMusic(q: String): Boolean {
+     }    
+         private fun handleMusic(q: String): Boolean {
          val low = q.lowercase().trim().trimEnd('.', '!', '?')
          if (low.contains("alarme") || low.contains("timer") || low.contains("temporizador") || low.contains("despertador")) return false
          if (MusicPlayer.isListCommand(low)) {
@@ -608,161 +599,18 @@
          }
      }
 
-     private var convOn = false
-     private var convRec: SpeechRecognizer? = null
-     private var convBtn: Button? = null
-     private var convSilent = 0
-     private var convErrors = 0
-     private val convHandler = Handler(Looper.getMainLooper())
-     private val convTimeout = Runnable { convListen() }
-
      fun startConversation() {
-         if (convOn) return
          if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
              requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 31)
              out.text = "Permita o microfone e toque em Conversar de novo."
              return
          }
-         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-             out.text = "Este celular não tem reconhecimento de voz disponível."
+         if (ConvService.running) {
+             out.text = "A conversa já está ligada."
              return
          }
-         WakeService.pause()
-         tts?.stop()
-         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-             override fun onStart(utteranceId: String?) {}
-
-             override fun onDone(utteranceId: String?) {
-                 if (utteranceId == "capri") convHandler.post { if (convOn) convListen() }
-             }
-
-             override fun onError(utteranceId: String?) {
-                 if (utteranceId == "capri") convHandler.post { if (convOn) convListen() }
-             }
-         })
-         convOn = true
-         convSilent = 0
-         convErrors = 0
-         convBtn?.text = "Parar conversa"
-         out.text = "Conversando. Fale, e diga tchau para encerrar."
-         convListen()
-     }
-
-     private fun convListen() {
-         if (!convOn) return
-         convHandler.removeCallbacks(convTimeout)
-         setStatus("OUVINDO", "#ff2d6f")
-         try {
-             convRec?.destroy()
-         } catch (e: Exception) {
-         }
-         val r = SpeechRecognizer.createSpeechRecognizer(this)
-         convRec = r
-         r.setRecognitionListener(object : RecognitionListener {
-             override fun onReadyForSpeech(params: Bundle?) {}
-
-             override fun onBeginningOfSpeech() {}
-
-             override fun onRmsChanged(rmsdB: Float) {}
-
-             override fun onBufferReceived(buffer: ByteArray?) {}
-
-             override fun onEndOfSpeech() {}
-
-             override fun onPartialResults(partialResults: Bundle?) {}
-
-             override fun onEvent(eventType: Int, params: Bundle?) {}
-
-             override fun onError(error: Int) {
-                 convError(error)
-             }
-
-             override fun onResults(results: Bundle?) {
-                 val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                 val said = list?.firstOrNull()
-                 if (said.isNullOrBlank()) convError(SpeechRecognizer.ERROR_NO_MATCH) else convHeard(said)
-             }
-         })
-         val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
-         i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
-         i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-         i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
-         try {
-             r.startListening(i)
-         } catch (e: Exception) {
-             endConversation("Não consegui ouvir: " + e.message)
-         }
-     }
-
-     private fun convError(code: Int) {
-         if (!convOn) return
-         if (code == SpeechRecognizer.ERROR_NO_MATCH || code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
-             convSilent++
-             if (convSilent >= 3) {
-                 endConversation("Encerrei a conversa por silêncio.")
-                 return
-             }
-             convHandler.postDelayed({ convListen() }, 400)
-             return
-         }
-         if (code == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
-             endConversation("Sem permissão de microfone.")
-             return
-         }
-         convErrors++
-         if (convErrors >= 4) {
-             endConversation("Parei de ouvir (erro " + code + ").")
-             return
-         }
-         convHandler.postDelayed({ convListen() }, 900)
-     }
-
-     private fun convHeard(said: String) {
-         convSilent = 0
-         convErrors = 0
-         val low = said.lowercase().trim().trimEnd('.', '!', '?')
-         val byes = listOf(
-             "tchau", "encerrar conversa", "encerra a conversa", "fim da conversa",
-             "chega de conversar", "para de conversar", "parar conversa"
-         )
-         if (byes.any { low.contains(it) }) {
-             endConversation("Até mais!")
-             tts?.speak("Até mais!", TextToSpeech.QUEUE_FLUSH, null, "bye")
-             return
-         }
-         setStatus("PENSANDO", "#7b3ff2")
-         ask.setText(said)
-         out.text = ""
-         sendQuestion()
-         val t = out.text.toString()
-         if (t == "Pensando...") {
-             convHandler.postDelayed(convTimeout, 60000)
-         } else if (t == "Procurando...") {
-             endConversation("Música a caminho. Conversa encerrada.")
-         } else if (t.isEmpty()) {
-             convListen()
-         } else if (t.startsWith("Falta colar")) {
-             endConversation(t)
-         } else {
-             tts?.speak(t, TextToSpeech.QUEUE_FLUSH, null, "capri")
-             convHandler.postDelayed(convTimeout, 30000)
-         }
-     }
-
-     private fun endConversation(msg: String) {
-         convOn = false
-         convHandler.removeCallbacksAndMessages(null)
-         try {
-             convRec?.destroy()
-         } catch (e: Exception) {
-         }
-         convRec = null
-         convBtn?.text = "Conversar"
-         out.text = msg
-         setStatus("PRONTA", "#4a2fa0")
-         WakeService.resume()
+         ConvService.start(applicationContext)
+         finish()
      }
 
      private fun sendQuestion() {
@@ -849,17 +697,7 @@
              .edit().putString("hist", trimmed.toString()).apply()
      }
 
-     override fun onStop() {
-         if (convOn) endConversation("Conversa encerrada.")
-         super.onStop()
-     }
-
      override fun onDestroy() {
-         convHandler.removeCallbacksAndMessages(null)
-         try {
-             convRec?.destroy()
-         } catch (e: Exception) {
-         }
          tts?.stop()
          tts?.shutdown()
          WakeService.resume()
@@ -877,7 +715,7 @@
              JSONObject().put("role", "system").put(
                  "content",
                  "Você é Capri, uma assistente " + desc + ". " +
-                     known +                   
+                     known +
                      Notes.context(this, q) +
                      "Você lembra do que já foi conversado. " +
                      "Responda em português, em no máximo 3 frases. " +
