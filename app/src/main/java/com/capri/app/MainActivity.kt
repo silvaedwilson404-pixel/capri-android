@@ -596,8 +596,19 @@
                          )
                      }
                      4 -> startActivity(Intent(this, ChatActivity::class.java))
-                     5 -> list.removeAllViews()
-                 }
+                                          5 -> list.removeAllViews()
+                     6 -> {
+                         File(filesDir, "crash.txt").delete()
+                         addBubble("Texto de erro apagado. Ele some quando você reabrir o app.", false)
+                     }
+                     7 -> {
+                         val v = try {
+                             packageManager.getPackageInfo(packageName, 0).versionName
+                         } catch (e: Exception) {
+                             "?"
+                         }
+                         addBubble("Capri, versão " + v + ". Projeto de fã, sem fins lucrativos.", false)
+                     }
              }
              .show()
      }
