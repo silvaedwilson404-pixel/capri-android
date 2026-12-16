@@ -609,6 +609,7 @@
                          }
                          addBubble("Capri, versão " + v + ". Projeto de fã, sem fins lucrativos.", false)
                      }
+                 }
              }
              .show()
      }
