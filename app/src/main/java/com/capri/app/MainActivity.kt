@@ -561,8 +561,10 @@
              "Desligar a Capri flutuante",
              if (speakOn) "Voz das respostas: ligada (tocar para desligar)"
              else "Voz das respostas: desligada (tocar para ligar)",
-             "Abrir a janelinha (personalidades, voz, fatos)",
-             "Limpar a tela"
+             "Abrir a janelinha (personalidades, voz, fatos)",         
+             "Limpar a tela",
+             "Limpar o texto amarelo de erro",
+             "Sobre a Capri (versão)"
          )
          AlertDialog.Builder(this)
              .setItems(items) { _, which ->
