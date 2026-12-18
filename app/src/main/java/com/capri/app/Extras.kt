@@ -54,7 +54,28 @@
              act.startConversation()
              return "Conversa ligada."
          }
-      val rem = Reminders.handle(act, low)       
+      val rem = Reminders.handle(act, low)         
+      val helpWords = listOf(
+             "ajuda", "me ajuda", "comandos", "o que você sabe fazer",
+             "o que voce sabe fazer", "o que você faz", "o que voce faz"
+         )
+         if (low in helpWords) {
+             return listOf(
+                 "Eu sei fazer:",
+                 "• Conversar: escreva ou diga qualquer coisa.",
+                 "• Lembretes: me lembra daqui a 10 minutos de beber água.",
+                 "• Alarme e timer: alarme às 7 e meia / timer de 10 minutos.",
+                 "• Abrir apps: abre a calculadora.",
+                 "• Música: toca [nome] / toca aleatório / pausa / próxima.",
+                 "• Listas: faz uma lista de compras para um churrasco.",
+                 "• Fotos: olha essa foto / lê o texto dessa foto.",
+                 "• Caderno: aprende que [algo] / o que você sabe sobre [algo].",
+                 "• Notificações: lê as notificações / para de ler.",
+                 "• Bom dia: bom dia automático às 7:30.",
+                 "• Efeitos: teleporta / lança um raio para cima.",
+                 "• Palavra de ativação: liga a palavra de ativação."
+             ).joinToString("\n")
+         }       
       val kb = Notes.handle(act, q, low)
          if (kb != null) return kb       
       val openStarts = listOf("abre ", "abrir ", "abra ", "inicia ", "iniciar ")       
