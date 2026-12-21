@@ -1,10 +1,12 @@
  package com.capri.app
 
+ import android.app.AlarmManager
  import android.app.Notification
  import android.app.NotificationChannel
  import android.app.NotificationManager
  import android.app.PendingIntent
  import android.app.Service
+ import android.content.BroadcastReceiver
  import android.content.Context
  import android.content.Intent
  import android.content.pm.ServiceInfo
@@ -21,7 +23,17 @@
  import java.io.File
  import java.net.HttpURLConnection
  import java.net.URL
+ import java.text.SimpleDateFormat
+ import java.util.Calendar
+ import java.util.Date
+ import java.util.Locale
  import java.util.zip.ZipInputStream
+
+ class WakeWindowReceiver : BroadcastReceiver() {
+     override fun onReceive(context: Context, intent: Intent) {
+         WakeService.windowCheck()
+     }
+ }
 
  class WakeService : Service() {
      private var model: Model? = null
@@ -29,11 +41,18 @@
      private var recognizer: Recognizer? = null
      private var listening = false
      private var started = false
+     private var muted = false
+     private var outside = false
+     private var muteUntil = 0L
+     private var lastWake = 0L
      private var failMsg = ""
      private var lastCode = 0
+     private var lastLogged = ""
      private val main = Handler(Looper.getMainLooper())
      private val resumeRun = Runnable { resumeNow() }
-     private val trigger = Regex("\\b(capri|cápri|kapri|capre|cabri|capry|cape)\\b")
+     private val unmuteRun = Runnable { unmute() }
+     private val trigHigh = Regex("\\b(capri|cape|capre|cabri)\\b")
+     private val trigNormal = Regex("\\bcapri\\b")
      private val urls = listOf(
          "https://alphacephei.com/vosk/models/vosk-model-small-pt-0.3.zip",
          "https://huggingface.co/rhasspy/vosk-models/resolve/main/pt/vosk-model-small-pt-0.3.zip"
@@ -41,11 +60,11 @@
 
      private val listener = object : RecognitionListener {
          override fun onPartialResult(hypothesis: String?) {
-             heard(hypothesis)
+             heard(hypothesis, false)
          }
 
          override fun onResult(hypothesis: String?) {
-             heard(hypothesis)
+             heard(hypothesis, true)
          }
 
          override fun onFinalResult(hypothesis: String?) {}
@@ -60,16 +79,27 @@
      companion object {
          private var instance: WakeService? = null
 
-                fun pause() {
+         fun resume() {
+             val s = instance ?: return
+             s.main.post { s.resumeNow() }
+         }
+
+         fun pause() {
              val s = instance ?: return
              s.main.post {
                  s.main.removeCallbacks(s.resumeRun)
                  s.pauseNow()
              }
-          }
-           fun resume() {       
+         }
+
+         fun windowCheck() {
              val s = instance ?: return
-             s.main.post { s.resumeNow() }
+             s.main.post { s.applyWindow() }
+         }
+
+         fun reload() {
+             val s = instance ?: return
+             s.main.post { s.reloadNow() }
          }
      }
 
@@ -81,10 +111,24 @@
      }
 
      override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-         if (intent?.action == "STOP_WAKE") {
+         val action = intent?.action
+         if (action == "STOP_WAKE") {
              getSharedPreferences("capri", Context.MODE_PRIVATE)
                  .edit().putBoolean("wake_on", false).apply()
+             cancelWindow()
              stopSelf()
+             return START_NOT_STICKY
+         }
+         if (action == "MUTE" || action == "UNMUTE") {
+             if (!started) {
+                 stopSelf()
+                 return START_NOT_STICKY
+             }
+             if (action == "MUTE") {
+                 mute(intent?.getIntExtra("min", 60) ?: 60)
+             } else {
+                 unmute()
+             }
              return START_NOT_STICKY
          }
          val n = buildNotification()
@@ -97,6 +141,7 @@
              started = true
              loadModel()
          } else {
+             applyWindow()
              resumeNow()
          }
          return START_NOT_STICKY
@@ -115,22 +160,149 @@
          }
      }
 
+     private fun two(x: Int): String = String.format("%02d", x)
+
+     private fun pending(code: Int, action: String, min: Int): PendingIntent {
+         return PendingIntent.getService(
+             this, code,
+             Intent(this, WakeService::class.java).setAction(action).putExtra("min", min),
+             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+         )
+     }
+
+     private fun windowPending(): PendingIntent {
+         return PendingIntent.getBroadcast(
+             this, 7,
+             Intent(this, WakeWindowReceiver::class.java).setAction("com.capri.app.WAKE_WINDOW"),
+             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+         )
+     }
+
      private fun buildNotification(): Notification {
          val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
          nm.createNotificationChannel(
              NotificationChannel("capri_wake", "Capri ouvindo", NotificationManager.IMPORTANCE_LOW)
          )
-         val stop = PendingIntent.getService(
-             this, 2,
-             Intent(this, WakeService::class.java).setAction("STOP_WAKE"),
-             PendingIntent.FLAG_IMMUTABLE
-         )
-         return Notification.Builder(this, "capri_wake")
-             .setContentTitle("Capri está ouvindo")
-             .setContentText("Diga Capri para me chamar")
+         val p = getSharedPreferences("capri", Context.MODE_PRIVATE)
+         val b = Notification.Builder(this, "capri_wake")
              .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-             .addAction(Notification.Action.Builder(0, "Parar", stop).build())
-             .build()
+         if (muted) {
+             val hm = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(muteUntil))
+             b.setContentTitle("Capri silenciada")
+             b.setContentText("Volto a ouvir às " + hm)
+             b.addAction(Notification.Action.Builder(0, "Voltar a ouvir", pending(4, "UNMUTE", 0)).build())
+         } else if (outside) {
+             b.setContentTitle("Capri fora do horário")
+             b.setContentText("Volto a ouvir às " + p.getInt("win_from", 8) + "h")
+         } else {
+             b.setContentTitle("Capri está ouvindo")
+             b.setContentText("Diga Capri para me chamar")
+             b.addAction(Notification.Action.Builder(0, "Silenciar 1h", pending(3, "MUTE", 60)).build())
+         }
+         b.addAction(Notification.Action.Builder(0, "Parar", pending(2, "STOP_WAKE", 0)).build())
+         return b.build()
+     }
+
+     private fun refreshNotification() {
+         try {
+             val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+             nm.notify(2, buildNotification())
+         } catch (e: Exception) {
+         }
+     }
+
+     private fun mute(min: Int) {
+         val m = Math.max(1, Math.min(min, 720))
+         muted = true
+         muteUntil = System.currentTimeMillis() + m * 60000L
+         main.removeCallbacks(resumeRun)
+         main.removeCallbacks(unmuteRun)
+         pauseNow()
+         main.postDelayed(unmuteRun, m * 60000L)
+         refreshNotification()
+     }
+
+     private fun unmute() {
+         muted = false
+         main.removeCallbacks(unmuteRun)
+         refreshNotification()
+         resumeNow()
+     }
+
+     private fun inWindow(): Boolean {
+         val p = getSharedPreferences("capri", Context.MODE_PRIVATE)
+         if (!p.getBoolean("win_on", false)) return true
+         val h1 = p.getInt("win_from", 8)
+         val h2 = p.getInt("win_to", 23)
+         if (h1 == h2) return true
+         val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+         return if (h1 < h2) (h >= h1 && h < h2) else (h >= h1 || h < h2)
+     }
+
+     private fun atHour(h: Int, now: Long): Long {
+         val x = Calendar.getInstance()
+         x.set(Calendar.HOUR_OF_DAY, h)
+         x.set(Calendar.MINUTE, 0)
+         x.set(Calendar.SECOND, 0)
+         x.set(Calendar.MILLISECOND, 0)
+         if (x.timeInMillis <= now) x.add(Calendar.DAY_OF_MONTH, 1)
+         return x.timeInMillis
+     }
+
+     private fun cancelWindow() {
+         try {
+             val am = getSystemService(ALARM_SERVICE) as AlarmManager
+             am.cancel(windowPending())
+         } catch (e: Exception) {
+         }
+     }
+
+     private fun scheduleWindow() {
+         cancelWindow()
+         val p = getSharedPreferences("capri", Context.MODE_PRIVATE)
+         if (!p.getBoolean("win_on", false)) return
+         val now = System.currentTimeMillis()
+         val t = Math.min(
+             atHour(p.getInt("win_from", 8), now),
+             atHour(p.getInt("win_to", 23), now)
+         ) + 5000L
+         try {
+             val am = getSystemService(ALARM_SERVICE) as AlarmManager
+             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, windowPending())
+         } catch (e: Exception) {
+         }
+     }
+
+     private fun applyWindow() {
+         scheduleWindow()
+         val ok = inWindow()
+         if (ok == !outside) return
+         outside = !ok
+         if (outside) {
+             main.removeCallbacks(resumeRun)
+             pauseNow()
+         }
+         refreshNotification()
+         if (!outside) resumeNow()
+     }
+
+     private fun reloadNow() {
+         if (listening) {
+             pauseNow()
+             resumeNow()
+         }
+     }
+
+     private fun sens(): Int {
+         return getSharedPreferences("capri", Context.MODE_PRIVATE).getInt("wake_sens", 1)
+     }
+
+     private fun grammar(): String {
+         return when (sens()) {
+             2 -> "[\"capri\", \"cape\", \"capre\", \"cabri\", \"[unk]\"]"
+             0 -> "[\"capri\", \"capim\", \"capela\", \"café\", \"cabra\", \"cabo\", \"[unk]\"]"
+             else -> "[\"capri\", \"[unk]\"]"
+         }
      }
 
      private fun open(url: String): HttpURLConnection? {
@@ -177,7 +349,7 @@
      }
 
      private fun isModel(d: File): Boolean {
-          return d.isDirectory && (File(d, "am").isDirectory || File(d, "conf").isDirectory || File(d, "final.mdl").exists())
+         return d.isDirectory && (File(d, "am").isDirectory || File(d, "conf").isDirectory || File(d, "final.mdl").exists())
      }
 
      private fun findModel(dir: File, depth: Int = 0): File? {
@@ -250,7 +422,10 @@
                  }
                  model = Model(dir.absolutePath)
                  say("Modelo pronto. Pode dizer Capri.")
-                 main.post { resumeNow() }
+                 main.post {
+                     applyWindow()
+                     resumeNow()
+                 }
              } catch (e: Throwable) {
                  note("Erro ao carregar o modelo: " + e.javaClass.simpleName + " " + e.message)
                  say("Erro ao carregar o modelo. Abra o app Capri pelo ícone e veja o texto amarelo.")
@@ -259,12 +434,15 @@
          }.start()
      }
 
-     private fun resumeNow() {       
-      if (ConvService.running) return
+     private fun resumeNow() {
          val m = model
-         if (listening || m == null) return
+         if (muted || listening || m == null || ConvService.running) return
+         if (!inWindow()) {
+             if (!outside) applyWindow()
+             return
+         }
          try {
-          val r = Recognizer(m, 16000.0f, "[\"capri\", \"[unk]\"]")
+             val r = Recognizer(m, 16000.0f, grammar())
              val s = SpeechService(r, 16000.0f)
              s.startListening(listener)
              recognizer = r
@@ -291,11 +469,12 @@
          }
          recognizer = null
          listening = false
-     }  
-  private var lastLogged = ""
+     }
 
-     private fun heard(h: String?) {
-         if (h == null) return
+     private fun heard(h: String?, isFinal: Boolean) {
+         if (h == null || muted || outside) return
+         val level = sens()
+         if (!isFinal && level == 0) return
          val text = try {
              val o = JSONObject(h)
              o.optString("partial", o.optString("text", ""))
@@ -310,14 +489,18 @@
                  val old = if (f.exists()) f.readLines() else emptyList()
                  f.writeText((old + low).takeLast(25).joinToString("\n"))
              } catch (e: Exception) {
+             }
          }
-         if (trigger.containsMatchIn(low)) onWake()
+         val re = if (level == 2) trigHigh else trigNormal
+         if (re.containsMatchIn(low)) onWake()
      }
- }
 
      private fun onWake() {
          main.post {
-             if (!listening) return@post
+             if (!listening || muted) return@post
+             val now = System.currentTimeMillis()
+             if (now - lastWake < 4000) return@post
+             lastWake = now
              pauseNow()
              try {
                  startActivity(
@@ -333,6 +516,8 @@
 
      override fun onDestroy() {
          main.removeCallbacks(resumeRun)
+         main.removeCallbacks(unmuteRun)
+         cancelWindow()
          pauseNow()
          try {
              model?.close()
