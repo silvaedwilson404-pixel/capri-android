@@ -54,7 +54,45 @@
              act.startConversation()
              return "Conversa ligada."
          }
-      val rem = Reminders.handle(act, low)         
+      val rem = Reminders.handle(act, low)      
+      val nl = java.text.Normalizer.normalize(low, java.text.Normalizer.Form.NFD)
+             .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+         val wp = act.getSharedPreferences("capri", Context.MODE_PRIVATE)
+         val winSet = Regex(
+             "^(?:escuta|escutar|ouve|ouvir|horario de escuta|horario da escuta)\\s+(?:so\\s+)?(?:das?|de)\\s+(\\d{1,2})\\s*(?:h|horas?)?\\s+(?:as|ate as|ate|a)\\s+(\\d{1,2})"
+         ).find(nl)
+         if (winSet != null) {
+             val a = winSet.groupValues[1].toInt()
+             var b = winSet.groupValues[2].toInt()
+             if (b == 24) b = 0
+             if (a > 23 || b > 23) return "Use horas de 0 a 23. Por exemplo: escuta das 8 às 23."
+             if (a == b) return "Os dois horários são iguais. Para escutar o dia todo, fale: escuta o dia todo."
+             wp.edit().putBoolean("win_on", true).putInt("win_from", a).putInt("win_to", b).apply()
+             WakeService.windowCheck()
+             return "Combinado. Só escuto das " + a + "h às " + b + "h. Fora disso o microfone fica desligado."
+         }
+         val allDay = (nl.startsWith("escuta") || nl.startsWith("escutar") || nl.startsWith("ouve") || nl.startsWith("ouvir")) &&
+             (nl.contains("dia todo") || nl.contains("dia inteiro") || nl.contains("24 horas"))
+         if (allDay || nl.startsWith("desliga o horario") || nl.startsWith("tira o horario")) {
+             wp.edit().putBoolean("win_on", false).apply()
+             WakeService.windowCheck()
+             return "Certo, escuto o dia todo."
+         }
+         if (nl == "horario de escuta" || nl == "qual o horario de escuta") {
+             return if (wp.getBoolean("win_on", false)) {
+                 "Escuto das " + wp.getInt("win_from", 8) + "h às " + wp.getInt("win_to", 23) + "h."
+             } else {
+                 "Escuto o dia todo."
+             }
+         }
+         if (nl.startsWith("sensibilidade")) {
+             val lv = if (nl.contains("alta")) 2 else if (nl.contains("media")) 1 else if (nl.contains("baixa")) 0 else -1
+             val names = listOf("baixa", "média", "alta")
+             if (lv < 0) return "A sensibilidade está " + names[wp.getInt("wake_sens", 1)] + ". Para mudar, fale: sensibilidade alta, média ou baixa."
+             wp.edit().putInt("wake_sens", lv).apply()
+             WakeService.reload()
+             return "Sensibilidade " + names[lv] + "."
+         }       
       val helpWords = listOf(
              "ajuda", "me ajuda", "comandos", "o que você sabe fazer",
              "o que voce sabe fazer", "o que você faz", "o que voce faz"
