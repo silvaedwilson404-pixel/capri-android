@@ -91,5 +91,4 @@
     <receiver
             android:name=".WakeWindowReceiver"
             android:exported="false" />
-
 </manifest>
