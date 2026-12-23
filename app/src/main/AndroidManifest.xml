@@ -32,7 +32,7 @@
     </queries>
 
     <application
-        android:name=".CrashApp"      
+        android:name=".CrashApp"
         android:icon="@mipmap/ic_launcher"
         android:label="Capri"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
@@ -87,8 +87,9 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
-    </application>      
-    <receiver
+        <receiver
             android:name=".WakeWindowReceiver"
             android:exported="false" />
+    </application>
+
 </manifest>
