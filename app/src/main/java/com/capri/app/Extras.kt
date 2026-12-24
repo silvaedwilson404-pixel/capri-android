@@ -54,7 +54,9 @@
              act.startConversation()
              return "Conversa ligada."
          }
-      val rem = Reminders.handle(act, low)      
+      val rem = Reminders.handle(act, low)  
+      val ls = Lists.handle(act, low)
+         if (ls != null) return ls      
       val nl = java.text.Normalizer.normalize(low, java.text.Normalizer.Form.NFD)
              .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
          val wp = act.getSharedPreferences("capri", Context.MODE_PRIVATE)
