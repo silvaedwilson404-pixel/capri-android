@@ -327,7 +327,8 @@
          val tag = m?.groupValues?.get(1) ?: "calm"
          val face = if (tag in faces) tag else "calm"
          var text = answer.replace(Regex("^\\[\\w+\\]\\s*"), "").trim()
-         if (isList && !failed) text = cleanList(text)
+         if (isList && !failed) text = cleanList(text)      
+         if (isList && !failed) Lists.setLast(this, text)
          if (holder != null) {
              holder.text = text
          } else {
@@ -364,6 +365,7 @@
          val extra = Extras.handle(this, q)
          if (extra != null) {
              reply(extra)
+             if (extra.contains("\n")) addActions(extra)
              return
          }
          val wantsList = low.startsWith("lista") || low.contains("uma lista") ||
