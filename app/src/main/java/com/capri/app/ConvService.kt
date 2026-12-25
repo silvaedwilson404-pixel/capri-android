@@ -15,6 +15,7 @@
  import android.os.Handler
  import android.os.IBinder
  import android.os.Looper
+ import android.os.PowerManager
  import android.speech.RecognitionListener
  import android.speech.RecognizerIntent
  import android.speech.SpeechRecognizer
@@ -29,6 +30,8 @@
      private var silent = 0
      private var errors = 0
      private var active = false
+     private var wl: PowerManager.WakeLock? = null
+     private val maxRun = Runnable { finish("Encerrei a conversa depois de 30 minutos.") }
 
      @Volatile
      private var endAfter = false
@@ -49,9 +52,10 @@
      private val mPlays = listOf(
          "toca ", "tocar ", "toque ", "põe ", "poe ", "coloca ", "colocar ", "reproduz "
      )
-     private val onlyWindow = listOf(
-         "abre ", "abrir ", "abra ", "alarme", "timer", "temporizador", "me acorda",
-         "põe um alarme", "poe um alarme", "coloca um alarme", "tira uma foto", "olha essa foto"
+     private val photoOnly = listOf(
+         "tira uma foto", "tirar uma foto", "olha essa foto", "olha a foto", "olha esta foto",
+         "lê essa foto", "le essa foto", "lê o texto", "le o texto",
+         "analisa a foto", "analisa essa foto"
      )
 
      companion object {
@@ -71,6 +75,24 @@
              File(filesDir, "crash.txt").writeText(java.util.Date().toString() + "\nConv: " + text)
          } catch (e: Exception) {
          }
+     }
+
+     private fun lock() {
+         try {
+             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+             val l = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "capri:conversa")
+             l.acquire(31 * 60 * 1000L)
+             wl = l
+         } catch (e: Exception) {
+         }
+     }
+
+     private fun unlock() {
+         try {
+             if (wl?.isHeld == true) wl?.release()
+         } catch (e: Exception) {
+         }
+         wl = null
      }
 
      private fun buildNotification(info: String = "Fale normalmente. Diga tchau para encerrar."): Notification {
@@ -144,6 +166,8 @@
          silent = 0
          errors = 0
          endAfter = false
+         lock()
+         main.postDelayed(maxRun, 30 * 60 * 1000L)
          WakeService.pause()
          Speaker.say(this, "Pode falar.") { main.post { listen() } }
          return START_NOT_STICKY
@@ -205,153 +229,3 @@
                  return
              }
              main.postDelayed({ listen() }, 400)
-             return
-         }
-         if (code == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
-             note("erro 9: o Android não deixou ouvir em segundo plano")
-             finish("O Android não deixou ouvir em segundo plano (erro 9).")
-             return
-         }
-         errors++
-         note("erro de reconhecimento " + code)
-         if (errors >= 4) {
-             finish("Parei de ouvir (erro " + code + ").")
-             return
-         }
-         main.postDelayed({ listen() }, 900)
-     }
-
-     private fun heard(said: String) {
-         silent = 0
-         errors = 0
-         val low = said.lowercase().trim().trimEnd('.', '!', '?')
-         if (byes.any { low.contains(it) }) {
-             finish("Até mais!", true)
-             return
-         }
-         endAfter = false
-         status("PENSANDO", "#7b3ff2")
-         Thread {
-             val answer = reply(said, low)
-             main.post { speak(answer) }
-         }.start()
-     }
-
-     private fun waitMusic(block: ((String) -> Unit) -> Unit): String {
-         val latch = CountDownLatch(1)
-         var msg = "Não consegui tocar."
-         block { m ->
-             msg = m
-             latch.countDown()
-         }
-         latch.await(10, TimeUnit.SECONDS)
-         return msg
-     }
-
-     private fun music(low: String): String? {
-         if (MusicPlayer.isListCommand(low)) {
-             endAfter = true
-             return waitMusic { done -> MusicPlayer.command(applicationContext, low, done) }
-         }
-         if (low in mStops) {
-             MusicPlayer.stop()
-             return "Música parada."
-         }
-         if (low in mPauses) {
-             MusicPlayer.pause()
-             return "Música pausada."
-         }
-         if (low in mResumes) {
-             MusicPlayer.resume()
-             return "Continuando a música."
-         }
-         val s = mPlays.firstOrNull { low.startsWith(it) } ?: return null
-         endAfter = true
-         val wanted = low.removePrefix(s).trim()
-         return waitMusic { done -> MusicPlayer.play(applicationContext, wanted, done) }
-     }
-
-     private fun reply(said: String, low: String): String {
-         val kb = Notes.handle(this, said, low)
-         if (kb != null) return kb
-         val rem = Reminders.handle(this, low)
-         if (rem != null) return rem
-         val gm = GoodMorning.handle(this, low)
-         if (gm != null) return gm
-         if (low.startsWith("teleporta") || low.startsWith("teleporte")) {
-             startService(Intent(this, OverlayService::class.java).setAction("TELEPORT"))
-             return "Zzzt!"
-         }
-         val beamVerbs = listOf("lan", "dispar", "atir", "solt", "mand", "apont")
-         if (low.startsWith("raio") || (low.contains("raio") && beamVerbs.any { low.startsWith(it) })) {
-             startService(
-                 Intent(this, OverlayService::class.java).setAction("BEAM").putExtra("where", low)
-             )
-             return "Pow!"
-         }
-         val mu = music(low)
-         if (mu != null) return mu
-         if (onlyWindow.any { low.startsWith(it) }) {
-             return "Isso eu só faço na janelinha. Toque em mim e peça lá."
-         }
-         return try {
-             Brain.ask(this, said)
-         } catch (e: Throwable) {
-             "[wide] Deu erro: " + e.message
-         }
-     }
-
-     private fun speak(answer: String) {
-         if (!active) return
-         val m = Regex("^\\[(\\w+)\\]\\s*").find(answer)
-         val tag = m?.groupValues?.get(1) ?: "calm"
-         val face = if (tag in faces) tag else "calm"
-         val text = answer.replace(Regex("^\\[\\w+\\]\\s*"), "").trim()
-         Speaker.toCapri(this, face, text)
-         status("FALANDO", "#1fae6b")
-         val end = endAfter
-         Speaker.say(this, text) {
-             main.post {
-                 if (active) {
-                     if (end) finish("") else listen()
-                 }
-             }
-         }
-     }
-
-     private fun finish(msg: String, speakIt: Boolean = false) {
-         val was = active
-         active = false
-         running = false
-         status("", "", false)
-         main.removeCallbacksAndMessages(null)
-         try {
-             rec?.destroy()
-         } catch (e: Exception) {
-         }
-         rec = null
-         if (msg.isNotEmpty()) {
-             if (speakIt) {
-                 Speaker.say(this, msg)
-             } else {
-                 Toast.makeText(applicationContext, msg, Toast.LENGTH_LONG).show()
-             }
-         }
-         if (was) WakeService.resume()
-         stopSelf()
-     }
-
-     override fun onDestroy() {
-         val was = active
-         active = false
-         running = false
-         main.removeCallbacksAndMessages(null)
-         try {
-             rec?.destroy()
-         } catch (e: Exception) {
-         }
-         rec = null
-         if (was) WakeService.resume()
-         super.onDestroy()
-     }
- }
