@@ -1,6 +1,6 @@
  package com.capri.app
 
- import android.app.Activity
+ import android.content.Context
  import android.content.Intent
  import android.provider.AlarmClock
  import java.text.Normalizer
@@ -132,21 +132,22 @@
          return parts.joinToString(" ")
      }
 
-     private fun showAlarms(act: Activity) {
+     private fun showAlarms(ctx: Context) {
          try {
-             act.startActivity(Intent(AlarmClock.ACTION_SHOW_ALARMS))
+             ctx.startActivity(
+                 Intent(AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+             )
          } catch (e: Exception) {
          }
      }
 
-     fun handle(act: Activity, low: String): String? {
+     fun handle(ctx: Context, low: String): String? {
          val n = norm(low)
          if (n.contains("bom dia")) return null
-         if (starters.none { n.startsWith(it) }) return null
 
          val cancel = listOf("cancela", "apaga", "desliga", "remove", "tira", "exclui", "deleta")
          if (n.contains("alarme") && cancel.any { n.startsWith(it) }) {
-             showAlarms(act)
+             showAlarms(ctx)
              return "Eu não apago alarmes. Abri a lista do Relógio, é lá que você apaga."
          }
          val listStarts = listOf(
@@ -155,20 +156,22 @@
              "abrir os alarmes", "quais sao meus alarmes"
          )
          if (listStarts.any { n.startsWith(it) }) {
-             showAlarms(act)
+             showAlarms(ctx)
              return "Abrindo os alarmes."
          }
+         if (starters.none { n.startsWith(it) }) return null
 
          if (n.contains("timer") || n.contains("temporizador")) {
              val sec = timerSeconds(n)
              if (sec < 1) return "Quanto tempo? Fale por exemplo: timer de 10 minutos."
              if (sec > 86400) return "O timer vai até 24 horas."
              return try {
-                 act.startActivity(
+                 ctx.startActivity(
                      Intent(AlarmClock.ACTION_SET_TIMER)
                          .putExtra(AlarmClock.EXTRA_LENGTH, sec)
                          .putExtra(AlarmClock.EXTRA_MESSAGE, "Capri")
                          .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                  )
                  "Timer de " + human(sec) + " pedido ao Relógio."
              } catch (e: Exception) {
@@ -197,8 +200,9 @@
                  .putExtra(AlarmClock.EXTRA_MINUTES, t.second)
                  .putExtra(AlarmClock.EXTRA_MESSAGE, "Capri")
                  .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
              if (days.isNotEmpty()) i.putIntegerArrayListExtra(AlarmClock.EXTRA_DAYS, days)
-             act.startActivity(i)
+             ctx.startActivity(i)
              val extra = if (days.isNotEmpty()) " nos dias escolhidos" else ""
              "Alarme pedido ao Relógio para " + two(t.first) + ":" + two(t.second) + extra +
                  ". Confira em: meus alarmes."
