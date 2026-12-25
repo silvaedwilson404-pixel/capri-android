@@ -1,6 +1,6 @@
  package com.capri.app
 
- import android.app.Activity
+ import android.content.Context
  import android.content.Intent
  import java.text.Normalizer
 
@@ -36,7 +36,7 @@
          return dp[a.length][b.length]
      }
 
-     fun open(act: Activity, spoken: String): String {
+     fun open(act: Context, spoken: String): String {
          val q = norm(spoken).split(" ")
              .filter { it.isNotEmpty() && it !in fillers }
              .joinToString(" ")
